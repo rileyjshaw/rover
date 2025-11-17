@@ -48,3 +48,4 @@ echo "- Wait 5-10 seconds after init for advertising to start"
 echo "- Try restarting Bluetooth: System Settings > Bluetooth > Turn Off, then On"
 echo "- Some apps need to be restarted to see new BLE MIDI devices"
 
+

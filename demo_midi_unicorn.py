@@ -127,26 +127,46 @@ def update_animation():
 
 
 def wait_for_connection():
-    """Wait for MIDI connection while animation runs."""
+    """Wait for MIDI connection while animation runs (non-blocking)."""
     if not picounicorn:
         print("3. Waiting for MIDI connection (no display available)...")
     else:
         print("3. Waiting for MIDI connection (bouncing line animation running)...")
     
+    # Non-blocking wait: just check connection status, animation runs in main loop
     while not midi.is_connected():
         update_animation()  # Keep animation running while waiting
-        time.sleep(0.01)
+        # No sleep - let main loop handle timing
     
     print("   ✓ Connected!")
 
 
-def send_note(note):
-    """Send a single note with explicit Note On/Off messages."""
+# Note state tracking for non-blocking Note On/Off
+pending_note_off = None
+note_off_time = None
+NOTE_OFF_DELAY_MS = 100  # Delay between Note On and Note Off
+
+def send_note_on(note):
+    """Send Note On message and schedule Note Off."""
+    global pending_note_off, note_off_time
+    
     note_on = bytes([0x90, note, 0x64])
-    note_off = bytes([0x80, note, 0x40])
     midi.send(note_on)
-    time.sleep(0.1)
-    midi.send(note_off)
+    
+    # Schedule Note Off to be sent after delay
+    pending_note_off = bytes([0x80, note, 0x40])
+    note_off_time = time.ticks_ms() + NOTE_OFF_DELAY_MS
+
+def process_note_off():
+    """Send pending Note Off if delay has elapsed (non-blocking)."""
+    global pending_note_off, note_off_time
+    
+    if pending_note_off is not None and note_off_time is not None:
+        now = time.ticks_ms()
+        if time.ticks_diff(now, note_off_time) >= 0:
+            midi.send(pending_note_off)
+            pending_note_off = None
+            note_off_time = None
 
 
 wait_for_connection()
@@ -161,16 +181,20 @@ NOTE_INTERVAL_MS = 1000  # Send note every second
 
 try:
     while True:
-        # Update animation continuously
+        # Update animation continuously (non-blocking)
         update_animation()
+        
+        # Process pending Note Off (non-blocking timer check)
+        process_note_off()
         
         if not midi.is_connected():
             print("   ⚠ Disconnected. Waiting for reconnection...")
             current_note_index = None  # Reset color to default
+            pending_note_off = None  # Cancel any pending Note Off
             wait_for_connection()
             last_note_time = time.ticks_ms()  # Reset timer
 
-        # Send note every second
+        # Send note every second (non-blocking timer check)
         now = time.ticks_ms()
         if time.ticks_diff(now, last_note_time) >= NOTE_INTERVAL_MS:
             note = random.choice(C2_MAJOR_NOTES)
@@ -180,13 +204,14 @@ try:
             note_index = C2_MAJOR_NOTES.index(note)
             current_note_index = note_index  # Update color for animation
 
-            send_note(note)
+            send_note_on(note)  # Non-blocking: schedules Note Off
             note_name = NOTE_NAME_LOOKUP.get(note, f"MIDI {note}")
             print(f"   → Note #{note_counter:03d}: {note_name}")
             
             last_note_time = now
 
-        time.sleep(0.01)  # Small sleep to allow BTstack to run
+        # No sleep - tight loop allows BTstack to process events
+        # MicroPython's scheduler handles yielding automatically
 except KeyboardInterrupt:
     print("\n   Stopped by user.")
 except Exception as exc:
