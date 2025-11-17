@@ -7,6 +7,3 @@
 [submodule "micropython/ports/rp2/modules/midi/ble-midi2usbhost"]
 	path = micropython/ports/rp2/modules/midi/ble-midi2usbhost
 	url = https://github.com/rppicomidi/ble-midi2usbhost.git
-
-
-
