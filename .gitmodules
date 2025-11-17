@@ -1,0 +1,11 @@
+[submodule "micropython"]
+	path = micropython
+	url = https://github.com/micropython/micropython.git
+[submodule "pimoroni-pico"]
+	path = pimoroni-pico
+	url = https://github.com/pimoroni/pimoroni-pico.git
+[submodule "micropython/ports/rp2/modules/midi/ble-midi2usbhost"]
+	path = micropython/ports/rp2/modules/midi/ble-midi2usbhost
+	url = https://github.com/rppicomidi/ble-midi2usbhost.git
+
+
