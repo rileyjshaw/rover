@@ -67,7 +67,3 @@ mpremote cp "$SCRIPT_DIR/lib/instruments/purple_instrument.py" :lib/instruments/
 
 echo ""
 echo "✓ Upload complete!"
-echo ""
-echo "To run, connect via Thonny or REPL and execute:"
-echo "  import main"
-

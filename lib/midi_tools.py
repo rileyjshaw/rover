@@ -51,6 +51,8 @@ class MidiController:
         midi.send(bytes([status, note & 0x7F, clamp(velocity)]))
 
     def play_note(self, note, velocity=None, duration_ms=None):
+        if not self.is_connected():
+            return  # No-op if no bluetooth connection
         self.note_on(note, velocity)
         duration = self.default_duration_ms if duration_ms is None else duration_ms
         due_time = time.ticks_ms() + duration
@@ -90,4 +92,3 @@ class MidiController:
             else:
                 remaining.append((note, due))
         self.pending_note_off = remaining
-

@@ -1,0 +1,32 @@
+[tool.ruff]
+# Line length for formatting
+line-length = 100
+
+# Enable formatting
+[tool.ruff.format]
+# Use double quotes for strings
+quote-style = "double"
+# Indent with spaces
+indent-style = "space"
+# Use 4 spaces for indentation
+skip-magic-trailing-comma = false
+# Line ending style
+line-ending = "auto"
+
+# Linting rules
+[tool.ruff.lint]
+# Enable all rules
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T10", "EM", "ISC", "ICN", "G", "INP", "PIE", "T20", "PYI", "PT", "Q", "RSE", "RET", "SIM", "ARG", "PTH", "ERA", "PD", "PGH", "PL", "TRY", "NPY", "RUF"]
+# Ignore specific rules if needed
+ignore = []
+
+# Exclude patterns (don't format/lint these)
+exclude = [
+    ".git",
+    "__pycache__",
+    "build",
+    "dist",
+    "*.egg-info",
+    "micropython",
+    "pimoroni-pico"
+]
