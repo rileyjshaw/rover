@@ -17,9 +17,9 @@ def main():
     rover = Rover(display, midi)
 
     # Create and register instruments
-    red_instrument = RedInstrument(display=display, midi=midi, channel=0)
-    green_instrument = GreenInstrument(display=display, midi=midi, channel=1)
-    purple_instrument = PurpleInstrument(display=display, midi=midi, channel=2)
+    red_instrument = RedInstrument(display=display, midi=midi)
+    green_instrument = GreenInstrument(display=display, midi=midi)
+    purple_instrument = PurpleInstrument(display=display, midi=midi)
 
     rover.add_instrument(red_instrument)
     rover.add_instrument(green_instrument)

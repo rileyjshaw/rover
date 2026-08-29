@@ -50,8 +50,6 @@ class GreenInstrument(Instrument):
         """Initialize when instrument is loaded."""
         self.cursor_y = 0
         self.cursor_x = 0
-        self.last_step_count = None
-        self.row_total_steps = [0] * self.rows
 
         # X/Y are registered by the base class and dispatch to these overrides.
         self.display.on_press("A", self.on_press_a)

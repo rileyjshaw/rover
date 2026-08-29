@@ -47,8 +47,6 @@ class RedInstrument(Instrument):
         """Initialize when toy is loaded."""
         self.cursor_x = 0
         self.cursor_y = 0
-        self.last_step_count = None
-        self.row_positions = [0] * GRID_HEIGHT
 
         # Register button handlers (X/Y are handled by base class defaults)
         self.display.on_press("A", self.on_press_a)

@@ -83,6 +83,19 @@ class TestInstrument(Instrument):
     def __init__(self, display, midi):
         super().__init__(display, midi)
         self.render_count = 0
+        self.update_count = 0
+        self.play_count = 0
+        self.stop_count = 0
+
+    def on_play(self):
+        self.play_count += 1
+
+    def on_stop(self):
+        self.stop_count += 1
+
+    def update(self, now):
+        super().update(now)
+        self.update_count += 1
 
     def render(self, _now):
         self.render_count += 1
@@ -188,16 +201,63 @@ class RoverTestCase(DisplayHarness, unittest.TestCase):
         self.assertEqual(self.first.cursor_x, 1)
 
     def test_switching_instruments_unloads_previous_handlers(self):
+        self.rover.play(0)
         self.rover.next_instrument()
 
         self.assertFalse(self.first.is_loaded)
         self.assertTrue(self.second.is_loaded)
+        self.assertTrue(self.first.is_playing)
+        self.assertTrue(self.second.is_playing)
+        self.assertEqual(self.first.play_count, 1)
+        self.assertEqual(self.second.play_count, 1)
         self.assertEqual(len(self.display._press_callbacks[("X",)]), 1)
 
         self.set_buttons(("X",), 0)
         self.set_buttons((), 10)
         self.assertEqual(self.first.cursor_x, 0)
         self.assertEqual(self.second.cursor_x, 1)
+
+    def test_all_instruments_update_while_only_current_instrument_renders(self):
+        self.rover.play(0)
+        self.rover.update(0)
+
+        self.assertEqual(self.first.update_count, 1)
+        self.assertEqual(self.second.update_count, 1)
+        self.assertEqual(self.first.render_count, 1)
+        self.assertEqual(self.second.render_count, 0)
+
+    def test_all_instruments_stop_together(self):
+        self.rover.play(0)
+        self.rover.stop()
+
+        self.assertFalse(self.first.is_playing)
+        self.assertFalse(self.second.is_playing)
+        self.assertEqual(self.first.stop_count, 1)
+        self.assertEqual(self.second.stop_count, 1)
+
+    def test_registration_order_assigns_midi_channels(self):
+        self.assertEqual(self.first.channel, 0)
+        self.assertEqual(self.second.channel, 1)
+
+    def test_each_sequencer_plays_on_its_ordered_channel(self):
+        display = UnicornDisplay()
+        midi = FakeMidiController()
+        rover = Rover(display, midi, bpm=120)
+        first = RedInstrument(display, midi, channel=9)
+        second = RedInstrument(display, midi, channel=9)
+        first.pattern[0][0] = 1
+        second.pattern[0][0] = 1
+        rover.add_instrument(first)
+        rover.add_instrument(second)
+        rover.load(0)
+
+        rover.play(0)
+        rover.update(0)
+
+        self.assertEqual(
+            midi.notes,
+            [(0, 47, 100, 100), (1, 47, 100, 100)],
+        )
 
     def test_reopening_then_exiting_menu_leaves_no_override_behind(self):
         self.rover.open_global_settings()

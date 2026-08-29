@@ -56,7 +56,14 @@ class Rover:
     def add_instrument(self, instrument):
         """Add an instrument to the collection."""
         if isinstance(instrument, Instrument):
+            # Registration order is the track order and therefore the MIDI channel.
+            # MIDI channel numbers on the wire are zero-based and limited to 16.
+            instrument.channel = len(self.instruments) & 0x0F
+            instrument.clock = self.clock
+            instrument.midi = self.midi
             self.instruments.append(instrument)
+            if self.is_playing:
+                instrument._on_play()
 
     def load(self, instrument_index=None):
         """
@@ -75,15 +82,10 @@ class Rover:
         current = self.get_current_instrument()
         if current and current.is_loaded:
             current._on_unload()
-            current.is_playing = False
 
         self.current_instrument_index = target_index % len(self.instruments)
         instrument = self.instruments[self.current_instrument_index]
-        instrument.clock = self.clock
-        instrument.midi = self.midi
         instrument._on_load()
-        if self.is_playing:
-            instrument._on_play()
 
     def get_current_instrument(self):
         """Get the currently loaded instrument."""
@@ -105,16 +107,14 @@ class Rover:
         self.is_playing = True
         self.clock.start(now)
         for instrument in self.instruments:
-            if instrument.is_loaded:
-                instrument._on_play()
+            instrument._on_play()
 
     def stop(self):
         """Stop playback."""
         self.is_playing = False
         self.clock.stop()
         for instrument in self.instruments:
-            if instrument.is_loaded:
-                instrument._on_stop()
+            instrument._on_stop()
 
     def pause(self, now=None):
         """Pause playback (maintains position)."""
@@ -122,8 +122,7 @@ class Rover:
             self.is_playing = False
             self.clock.pause(now)
             for instrument in self.instruments:
-                if instrument.is_loaded:
-                    instrument.is_playing = False
+                instrument.is_playing = False
 
     def resume(self, now=None):
         """Resume playback."""
@@ -135,8 +134,7 @@ class Rover:
         self.is_playing = True
         self.clock.resume(now)
         for instrument in self.instruments:
-            if instrument.is_loaded:
-                instrument.is_playing = True
+            instrument.is_playing = True
 
     def next_instrument(self):
         """Switch to next instrument."""
@@ -343,9 +341,10 @@ class Rover:
         ):
             self.exit_menu()
 
-        instrument = self.get_current_instrument()
-        if instrument:
+        for instrument in self.instruments:
             instrument.update(now)
+
+        instrument = self.get_current_instrument()
 
         if (
             self._last_render_time is None

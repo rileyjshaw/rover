@@ -81,7 +81,6 @@ class PurpleInstrument(Instrument):
         """Initialize when toy is loaded."""
         self.cursor_x = 0
         self.cursor_y = 0
-        self.last_step_count = None
         # Register button handlers (X/Y are handled by base class defaults)
         self.display.on_press("A", self.on_press_a)
         self.display.on_press("B", self.on_press_b)
@@ -94,6 +93,10 @@ class PurpleInstrument(Instrument):
         self.display.off_press("B", self.on_press_b)
         self.display.off_long_press("A", self.on_long_press_a)
         self.display.off_long_press("B", self.on_long_press_b)
+
+    def on_play(self):
+        """Reset sequence timing when playback starts."""
+        self.last_step_count = None
 
     def on_press_a(self):
         """Cycle step at cursor position: off -> on -> end -> off."""
