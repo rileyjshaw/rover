@@ -4,6 +4,7 @@ import sys
 import time
 import types
 import unittest
+from pathlib import Path
 
 
 _NOW = [0]
@@ -57,6 +58,7 @@ fake_picounicorn_module.PicoUnicorn = FakePicoUnicorn
 sys.modules.setdefault("midi", fake_midi_module)
 sys.modules.setdefault("picounicorn", fake_picounicorn_module)
 
+from lib.colors import COLOR_BLUE, COLOR_GREEN
 from lib.instrument import Instrument
 from lib.instruments.blue_instrument import PLAY_MASKS, BlueInstrument
 from lib.instruments.red_instrument import RedInstrument
@@ -81,6 +83,8 @@ class FakeMidiController:
 
 
 class TestInstrument(Instrument):
+    color = COLOR_GREEN
+
     def __init__(self, display, midi):
         super().__init__(display, midi)
         self.render_count = 0
@@ -120,6 +124,24 @@ class DisplayHarness:
 
 
 class DisplayTestCase(DisplayHarness, unittest.TestCase):
+    def test_ripple_staggers_diagonals_and_restores_buffer(self):
+        color = (10, 20, 30)
+        self.display.set_pixel(0, 0, 1, 1, 2, 3)
+        self.display.start_ripple(color, now=0)
+
+        self.display.update(250)
+        self.assertTrue(self.display.ripple_active)
+        self.assertEqual(self.display.device.pixels[(0, 0)], color)
+        self.assertEqual(self.display.device.pixels[(5, 0)], (0, 0, 0))
+
+        self.display.update(300)
+        self.assertEqual(self.display.device.pixels[(1, 0)], color)
+        self.assertEqual(self.display.device.pixels[(0, 1)], color)
+
+        self.display.update(1550)
+        self.assertFalse(self.display.ripple_active)
+        self.assertEqual(self.display.device.pixels[(0, 0)], (1, 2, 3))
+
     def test_combo_released_together_fires_once(self):
         calls = []
         self.display.on_press(("A", "B"), lambda: calls.append("press"))
@@ -167,6 +189,23 @@ class RoverTestCase(DisplayHarness, unittest.TestCase):
         self.rover.add_instrument(self.first)
         self.rover.add_instrument(self.second)
         self.rover.load(0)
+
+    def test_first_instrument_ripples_on_boot(self):
+        self.assertTrue(self.display.ripple_active)
+
+        self.rover.update(250)
+
+        self.assertEqual(self.display.device.pixels[(0, 0)], COLOR_GREEN)
+
+    def test_each_instrument_change_restarts_ripple_in_incoming_color(self):
+        self.second.color = COLOR_BLUE
+        _NOW[0] = 100
+
+        self.rover.next_instrument()
+        self.rover.update(350)
+
+        self.assertTrue(self.display.ripple_active)
+        self.assertEqual(self.display.device.pixels[(0, 0)], COLOR_BLUE)
 
     def test_play_menu_auto_close_never_strands_cursor_handler(self):
         self.set_buttons(("A", "B"), 0)
@@ -411,6 +450,14 @@ class BlueInstrumentTestCase(DisplayHarness, unittest.TestCase):
 
         self.assertEqual(len(self.midi.notes), 2)
         self.assertEqual(self.random_values, [])
+
+
+class UploadScriptTestCase(unittest.TestCase):
+    def test_upload_script_recursively_copies_library_tree(self):
+        project_root = Path(__file__).resolve().parents[1]
+        upload_script = (project_root / "upload.sh").read_text()
+
+        self.assertIn('fs cp -r "$SCRIPT_DIR/lib" :', upload_script)
 
 
 class MidiControllerTestCase(unittest.TestCase):

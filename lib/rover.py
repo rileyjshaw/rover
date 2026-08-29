@@ -93,6 +93,7 @@ class Rover:
         self.current_instrument_index = target_index % len(self.instruments)
         instrument = self.instruments[self.current_instrument_index]
         instrument._on_load()
+        self.display.start_ripple(getattr(instrument, "color", (255, 255, 255)))
 
     def get_current_instrument(self):
         """Get the currently loaded instrument."""

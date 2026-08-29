@@ -6,6 +6,8 @@ from picounicorn import PicoUnicorn
 DEFAULT_BRIGHTNESS = 128
 ANIMATION_BRIGHTNESS = 255
 ANIMATION_FRAME_MS = 16
+RIPPLE_PIXEL_MS = 500
+RIPPLE_DELAY_MS = 50
 RGB_CHANNELS = 3
 HSV_GREEN_TO_CYAN = 2
 HSV_CYAN_TO_BLUE = 3
@@ -181,6 +183,8 @@ class UnicornDisplay:
         self.animation_enabled = False
         self.animation_frame_ms = animation_frame_ms
         self.animation_last_frame = time.ticks_ms()
+        self._ripple_color = None
+        self._ripple_start_time = None
         self.buttons = [
             self.device.BUTTON_A,
             self.device.BUTTON_B,
@@ -324,6 +328,53 @@ class UnicornDisplay:
             for y in range(self.height):
                 self.set_pixel(x, y, PIXEL_SOLID, r, g, b)
 
+    @property
+    def ripple_active(self):
+        """Return whether an instrument-change ripple is in progress."""
+        return self._ripple_start_time is not None
+
+    def start_ripple(self, color, now=None):
+        """Start a diagonally staggered ripple in the incoming instrument's color."""
+        if now is None:
+            now = time.ticks_ms()
+        self._ripple_color = color
+        self._ripple_start_time = now
+
+    def _render_buffer(self):
+        """Restore the buffered page before drawing a transient animation frame."""
+        for y in range(self.height):
+            for x in range(self.width):
+                self._render_pixel(x, y)
+
+    def _update_ripple(self, now):
+        """Draw one frame of the current instrument-change ripple."""
+        if not self.ripple_active:
+            return
+
+        elapsed_ms = max(0, time.ticks_diff(now, self._ripple_start_time))
+        final_pixel_delay = (self.width + self.height - 2) * RIPPLE_DELAY_MS
+        if elapsed_ms >= final_pixel_delay + RIPPLE_PIXEL_MS:
+            self._ripple_color = None
+            self._ripple_start_time = None
+            self._render_buffer()
+            return
+
+        self._render_buffer()
+        red, green, blue = self._ripple_color
+        for y in range(self.height):
+            for x in range(self.width):
+                pixel_elapsed_ms = elapsed_ms - (x + y) * RIPPLE_DELAY_MS
+                if not 0 <= pixel_elapsed_ms < RIPPLE_PIXEL_MS:
+                    continue
+                brightness = math.sin(math.pi * pixel_elapsed_ms / RIPPLE_PIXEL_MS)
+                self.device.set_pixel(
+                    x,
+                    y,
+                    int(red * brightness),
+                    int(green * brightness),
+                    int(blue * brightness),
+                )
+
     def update(self, now=None):
         """Update display (animation or pixel states)."""
         if now is None:
@@ -334,22 +385,23 @@ class UnicornDisplay:
 
         # Handle animation mode
         if not self.animation_enabled:
+            self._update_ripple(now)
             return
-        if time.ticks_diff(now, self.animation_last_frame) < self.animation_frame_ms:
-            return
-        hue_offset = now / 3600.0
-        for x in range(self.width):
-            for y in range(self.height):
-                hue = hue_offset + ((x + y) / (self.width * 4))
-                r, g, b = hsv_to_rgb(hue % 1.0, 1.0, 1.0)
-                self.device.set_pixel(
-                    x,
-                    y,
-                    int(r * self.animation_brightness),
-                    int(g * self.animation_brightness),
-                    int(b * self.animation_brightness),
-                )
-        self.animation_last_frame = now
+        if time.ticks_diff(now, self.animation_last_frame) >= self.animation_frame_ms:
+            hue_offset = now / 3600.0
+            for x in range(self.width):
+                for y in range(self.height):
+                    hue = hue_offset + ((x + y) / (self.width * 4))
+                    r, g, b = hsv_to_rgb(hue % 1.0, 1.0, 1.0)
+                    self.device.set_pixel(
+                        x,
+                        y,
+                        int(r * self.animation_brightness),
+                        int(g * self.animation_brightness),
+                        int(b * self.animation_brightness),
+                    )
+            self.animation_last_frame = now
+        self._update_ripple(now)
 
     def poll_buttons(self):
         events = []
