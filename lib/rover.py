@@ -2,17 +2,18 @@ import time
 
 from lib.colors import COLOR_BLUE, COLOR_GREEN, COLOR_ORANGE, COLOR_RED
 from lib.instrument import Instrument
+from lib.scales import (
+    DEFAULT_KEY_INDEX,
+    DEFAULT_SCALE_TYPE_INDEX,
+    NOTES,
+    SCALE_TYPES,
+    build_scale_notes,
+)
 from lib.sequencer import DEFAULT_BPM, MAX_BPM, MIN_BPM, SequencerClock
 
 MENU_AUTO_CLOSE_MS = 1000
 RENDER_INTERVAL_MS = 16
 LOOP_SLEEP_MS = 1
-
-# Musical notes (using flats)
-NOTES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
-
-# Scale types
-SCALE_TYPES = ["M", "m", "Do", "Ph", "Ly", "Mi", "Lo", "DRUM", "CHRO"]
 
 
 class Rover:
@@ -40,8 +41,8 @@ class Rover:
         self._menu_auto_close_time = None
 
         # Global settings: scale
-        self.scale_key_index = 5  # F (index 5 in NOTES)
-        self.scale_type_index = 0  # Major ("M")
+        self.scale_key_index = DEFAULT_KEY_INDEX
+        self.scale_type_index = DEFAULT_SCALE_TYPE_INDEX
 
         # Global settings pages
         self.settings_pages = ["tempo", "scale"]
@@ -61,9 +62,15 @@ class Rover:
             instrument.channel = len(self.instruments) & 0x0F
             instrument.clock = self.clock
             instrument.midi = self.midi
+            if hasattr(instrument, "scale_provider"):
+                instrument.scale_provider = self
             self.instruments.append(instrument)
             if self.is_playing:
                 instrument._on_play()
+
+    def get_scale_notes(self, count):
+        """Return ascending MIDI notes in the current global scale."""
+        return build_scale_notes(self.scale_key_index, self.scale_type_index, count)
 
     def load(self, instrument_index=None):
         """

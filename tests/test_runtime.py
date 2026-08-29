@@ -58,6 +58,7 @@ sys.modules.setdefault("midi", fake_midi_module)
 sys.modules.setdefault("picounicorn", fake_picounicorn_module)
 
 from lib.instrument import Instrument
+from lib.instruments.blue_instrument import PLAY_MASKS, BlueInstrument
 from lib.instruments.red_instrument import RedInstrument
 from lib.midi_tools import MidiController
 from lib.rover import Rover
@@ -320,6 +321,96 @@ class InstrumentTimingTestCase(DisplayHarness, unittest.TestCase):
 
         self.assertEqual(self.instrument.row_positions, [3] * 7)
         self.assertEqual(self.instrument.clock.current_step, 3)
+
+
+class BlueInstrumentTestCase(DisplayHarness, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.midi = FakeMidiController()
+        self.random_values = []
+
+        def randbits(bits):
+            self.assertEqual(bits, 6)
+            return self.random_values.pop(0)
+
+        self.instrument = BlueInstrument(self.display, self.midi, randbits=randbits)
+        self.instrument.clock = SequencerClock(bpm=120)
+        self.instrument._on_load()
+        self.instrument.clock.start(0)
+        self.instrument._on_play()
+
+    def test_a_replaces_the_point_in_a_column_and_b_clears_it(self):
+        self.instrument.set_cursor_position(3, 5)
+        self.instrument.on_press_a()
+        self.instrument.set_cursor_position(3, 1)
+        self.instrument.on_press_a()
+
+        self.assertEqual(self.instrument.points[3], 1)
+        self.assertEqual(sum(point is not None for point in self.instrument.points), 1)
+
+        self.instrument.on_press_b()
+        self.assertIsNone(self.instrument.points[3])
+
+    def test_long_b_clears_every_column(self):
+        self.instrument.points[0] = 6
+        self.instrument.points[15] = 0
+
+        self.instrument.on_long_press_b()
+
+        self.assertEqual(self.instrument.points, [None] * 16)
+
+    def test_each_point_gets_an_independent_masked_trial(self):
+        self.instrument.points[:5] = [6, 5, 5, 0, 0]
+        self.random_values[:] = [63, 0, 1, 0, 1]
+
+        self.instrument.update(0)
+
+        self.assertEqual(
+            self.midi.notes,
+            [
+                (0, 65, 100, 100),
+                (0, 67, 100, 100),
+                (0, 70, 100, 100),
+            ],
+        )
+        self.assertEqual(self.random_values, [])
+
+    def test_row_masks_have_the_requested_probabilities(self):
+        hit_counts = [
+            sum((random_value & mask) == 0 for random_value in range(64)) for mask in PLAY_MASKS
+        ]
+
+        self.assertEqual(hit_counts, [1, 2, 4, 8, 16, 32, 64])
+
+    def test_no_points_consume_no_randomness_and_play_no_notes(self):
+        self.instrument.update(0)
+
+        self.assertEqual(self.random_values, [])
+        self.assertEqual(self.midi.notes, [])
+
+    def test_current_rover_scale_controls_column_notes(self):
+        rover = Rover(self.display, self.midi, bpm=120)
+        instrument = BlueInstrument(self.display, self.midi, randbits=lambda _bits: 0)
+        rover.scale_key_index = 0
+        rover.scale_type_index = 0
+        rover.add_instrument(instrument)
+        instrument.points[7] = 6
+
+        rover.play(0)
+        rover.update(0)
+
+        self.assertEqual(self.midi.notes, [(0, 72, 100, 100)])
+
+    def test_skipped_clock_steps_get_distinct_trials(self):
+        self.instrument.points[0] = 5
+        self.random_values[:] = [1]
+        self.instrument.update(0)
+        self.random_values[:] = [0, 1, 0]
+
+        self.instrument.update(375)
+
+        self.assertEqual(len(self.midi.notes), 2)
+        self.assertEqual(self.random_values, [])
 
 
 class MidiControllerTestCase(unittest.TestCase):
