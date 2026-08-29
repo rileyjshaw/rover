@@ -40,6 +40,9 @@ mpremote cp "$SCRIPT_DIR/lib/__init__.py" :lib/__init__.py
 echo "  → lib/unicorn_display.py"
 mpremote cp "$SCRIPT_DIR/lib/unicorn_display.py" :lib/unicorn_display.py
 
+echo "  → lib/colors.py"
+mpremote cp "$SCRIPT_DIR/lib/colors.py" :lib/colors.py
+
 echo "  → lib/midi_tools.py"
 mpremote cp "$SCRIPT_DIR/lib/midi_tools.py" :lib/midi_tools.py
 

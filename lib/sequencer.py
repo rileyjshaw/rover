@@ -1,130 +1,138 @@
 import time
 
+MIN_BPM = 1
+DEFAULT_BPM = 70  # The optimum pulse; the rhythm of your heart (youtu.be/mTGI15msfrE?t=76)
+MAX_BPM = 240
+
+# Keep the time anchor comfortably inside the ticks_ms wrap-safe comparison window.
+_REANCHOR_INTERVAL_MS = 60 * 60 * 1000
+
 
 class SequencerClock:
-    """BPM-based sequencer clock for timing MIDI events."""
+    """Monotonic BPM clock whose musical phase survives pauses and tempo changes."""
 
-    def __init__(self, bpm=120, steps_per_beat=4):
-        """
-        Initialize sequencer clock.
+    def __init__(self, bpm=DEFAULT_BPM, steps_per_beat=4):
+        if steps_per_beat <= 0:
+            raise ValueError
 
-        Args:
-            bpm: Beats per minute (default 120)
-            steps_per_beat: Number of steps per beat (default 4 for 16th notes)
-        """
-        self.bpm = bpm
+        self.bpm = self._clamp_bpm(bpm)
         self.steps_per_beat = steps_per_beat
-        self.steps_per_bar = steps_per_beat * 4  # Assume 4/4 time
+        self.steps_per_bar = steps_per_beat * 4
         self.start_time = None
         self.is_playing = False
         self.current_step = 0
         self.last_step_time = None
 
-    def set_bpm(self, bpm):
-        """Set BPM and recalculate timing."""
-        self.bpm = max(1, min(240, bpm))  # Clamp to reasonable range
+        # Position is expressed in steps at start_time. Re-anchoring this pair
+        # preserves fractional-step phase without accumulating interval drift.
+        self._position_steps = 0.0
+        self._last_triggered_step_count = None
+
+    @staticmethod
+    def _clamp_bpm(bpm):
+        return max(MIN_BPM, min(MAX_BPM, bpm))
+
+    def _position_at(self, now):
+        if not self.is_playing or self.start_time is None:
+            return self._position_steps
+        elapsed_ms = time.ticks_diff(now, self.start_time)
+        return self._position_steps + elapsed_ms / self.get_step_duration_ms()
+
+    def _reanchor_if_needed(self, now, position):
+        if time.ticks_diff(now, self.start_time) >= _REANCHOR_INTERVAL_MS:
+            self._position_steps = position
+            self.start_time = now
+
+    def set_bpm(self, bpm, now=None):
+        """Set BPM without moving the playhead or losing its fractional phase."""
+        new_bpm = self._clamp_bpm(bpm)
+        if new_bpm == self.bpm:
+            return
+
         if self.is_playing:
-            # Adjust start time to maintain current position
-            if self.last_step_time is not None:
-                elapsed = time.ticks_diff(time.ticks_ms(), self.last_step_time)
-                step_duration = self.get_step_duration_ms()
-                steps_elapsed = elapsed / step_duration
-                self.current_step = int(self.current_step + steps_elapsed) % self.steps_per_bar
-                self.last_step_time = time.ticks_ms()
+            if now is None:
+                now = time.ticks_ms()
+            self._position_steps = self._position_at(now)
+            self.start_time = now
+
+        self.bpm = new_bpm
 
     def get_step_duration_ms(self):
-        """Get duration of one step in milliseconds."""
-        beat_duration_ms = 60000.0 / self.bpm
-        return beat_duration_ms / self.steps_per_beat
+        """Get the duration of one step in milliseconds."""
+        return 60000.0 / (self.bpm * self.steps_per_beat)
 
     def start(self, now=None):
-        """Start the sequencer clock."""
+        """Start from step zero."""
         if now is None:
             now = time.ticks_ms()
         self.start_time = now
         self.last_step_time = now
         self.is_playing = True
         self.current_step = 0
+        self._position_steps = 0.0
+        self._last_triggered_step_count = None
 
     def stop(self):
-        """Stop the sequencer clock."""
+        """Stop and discard the current timeline."""
         self.is_playing = False
         self.start_time = None
         self.last_step_time = None
+        self.current_step = 0
+        self._position_steps = 0.0
+        self._last_triggered_step_count = None
 
-    def pause(self):
-        """Pause the sequencer clock (maintains position)."""
+    def pause(self, now=None):
+        """Pause while preserving the exact fractional-step position."""
+        if not self.is_playing:
+            return
+        if now is None:
+            now = time.ticks_ms()
+        self._position_steps = self._position_at(now)
+        self.current_step = int(self._position_steps) % self.steps_per_bar
+        self.start_time = now
         self.is_playing = False
 
     def resume(self, now=None):
-        """Resume the sequencer clock."""
+        """Resume from the phase captured by pause()."""
+        if self.is_playing:
+            return
         if now is None:
             now = time.ticks_ms()
         if self.start_time is None:
             self.start(now)
-        else:
-            self.is_playing = True
-            self.last_step_time = now
+            return
+        self.start_time = now
+        self.last_step_time = now
+        self.is_playing = True
 
-    def get_current_step(self, now=None):
-        """
-        Get the current step number (0 to steps_per_bar - 1).
-
-        Args:
-            now: Current time in milliseconds. If None, uses time.ticks_ms()
-
-        Returns:
-            Current step number
-        """
-        if not self.is_playing or self.start_time is None:
-            return self.current_step
-
+    def get_step_count(self, now=None):
+        """Get the zero-based, non-wrapping step count for this timeline."""
         if now is None:
             now = time.ticks_ms()
+        position = self._position_at(now)
+        if self.is_playing:
+            self._reanchor_if_needed(now, position)
+        step_count = max(0, int(position))
+        self.current_step = step_count % self.steps_per_bar
+        return step_count
 
-        elapsed = time.ticks_diff(now, self.start_time)
-        step_duration = self.get_step_duration_ms()
-        step = int(elapsed / step_duration) % self.steps_per_bar
-
-        self.current_step = step
-        return step
+    def get_current_step(self, now=None):
+        """Get the current step number within the bar."""
+        self.get_step_count(now)
+        return self.current_step
 
     def is_step_triggered(self, step, now=None):
-        """
-        Check if a specific step should be triggered this frame.
-        Returns True only on the transition to that step.
-
-        Args:
-            step: Step number to check
-            now: Current time in milliseconds
-
-        Returns:
-            True if this step just started, False otherwise
-        """
-        current = self.get_current_step(now)
-        if current == step:
-            if now is None:
-                now = time.ticks_ms()
-            if self.last_step_time is None:
-                self.last_step_time = now
-                return True
-            # Check if we've crossed into this step
-            step_duration = self.get_step_duration_ms()
-            elapsed_since_last = time.ticks_diff(now, self.last_step_time)
-            if elapsed_since_last >= step_duration:
-                self.last_step_time = now
-                return True
-        return False
+        """Return true once when the requested step is newly reached."""
+        step %= self.steps_per_bar
+        step_count = self.get_step_count(now)
+        if step_count % self.steps_per_bar != step:
+            return False
+        if step_count == self._last_triggered_step_count:
+            return False
+        self._last_triggered_step_count = step_count
+        self.last_step_time = time.ticks_ms() if now is None else now
+        return True
 
     def get_step_time(self, step):
-        """
-        Get the absolute time when a step should occur.
-
-        Args:
-            step: Step number
-
-        Returns:
-            Time in milliseconds relative to start_time
-        """
-        step_duration = self.get_step_duration_ms()
-        return step * step_duration
+        """Get a step's offset in milliseconds from the start of a bar."""
+        return step * self.get_step_duration_ms()

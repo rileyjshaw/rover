@@ -44,10 +44,11 @@ class MidiController:
         status = 0x90 | self.channel
         midi.send(bytes([status, note & 0x7F, vel]))
 
-    def note_off(self, note, velocity=0):
+    def note_off(self, note, velocity=0, channel=None):
         if not self.initialized:
             return
-        status = 0x80 | self.channel
+        output_channel = self.channel if channel is None else channel & 0x0F
+        status = 0x80 | output_channel
         midi.send(bytes([status, note & 0x7F, clamp(velocity)]))
 
     def play_note(self, note, velocity=None, duration_ms=None):
@@ -55,8 +56,8 @@ class MidiController:
             return  # No-op if no bluetooth connection
         self.note_on(note, velocity)
         duration = self.default_duration_ms if duration_ms is None else duration_ms
-        due_time = time.ticks_ms() + duration
-        self.pending_note_off.append((note & 0x7F, due_time))
+        due_time = time.ticks_add(time.ticks_ms(), duration)
+        self.pending_note_off.append((self.channel, note & 0x7F, due_time))
 
     def send_control_change(self, control, value):
         self.ensure_initialized()
@@ -81,14 +82,15 @@ class MidiController:
             return None
         return midi.receive()
 
-    def update(self):
+    def update(self, now=None):
         if not self.initialized or not self.pending_note_off:
             return
-        now = time.ticks_ms()
+        if now is None:
+            now = time.ticks_ms()
         remaining = []
-        for note, due in self.pending_note_off:
+        for channel, note, due in self.pending_note_off:
             if time.ticks_diff(now, due) >= 0:
-                self.note_off(note)
+                self.note_off(note, channel=channel)
             else:
-                remaining.append((note, due))
+                remaining.append((channel, note, due))
         self.pending_note_off = remaining

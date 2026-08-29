@@ -3,10 +3,13 @@ import time
 
 from picounicorn import PicoUnicorn
 
-
 DEFAULT_BRIGHTNESS = 128
 ANIMATION_BRIGHTNESS = 255
 ANIMATION_FRAME_MS = 16
+RGB_CHANNELS = 3
+HSV_GREEN_TO_CYAN = 2
+HSV_CYAN_TO_BLUE = 3
+HSV_BLUE_TO_MAGENTA = 4
 
 # Pixel states
 PIXEL_OFF = 0
@@ -14,7 +17,7 @@ PIXEL_SOLID = 1
 PIXEL_BLINKING = 2
 
 
-def hsv_to_rgb(h, s, v):
+def hsv_to_rgb(h, s, v):  # noqa: PLR0911
     if s == 0.0:
         return v, v, v
     i = int(h * 6.0)
@@ -27,11 +30,11 @@ def hsv_to_rgb(h, s, v):
         return v, t, p
     if i == 1:
         return q, v, p
-    if i == 2:
+    if i == HSV_GREEN_TO_CYAN:
         return p, v, t
-    if i == 3:
+    if i == HSV_CYAN_TO_BLUE:
         return p, q, v
-    if i == 4:
+    if i == HSV_BLUE_TO_MAGENTA:
         return t, p, v
     return v, p, q
 
@@ -72,7 +75,7 @@ FONT = [
     [0x00],
     [0x17],
     None,
-    None,
+    [0xA, 0x1F, 0xA],
     None,
     None,
     None,
@@ -102,19 +105,19 @@ FONT = [
     None,
     None,
     None,
-    [0x1F, 0x05, 0x1F],
+    [0x1F, 0x05, 0x1F],  # A
     [0x1F, 0x15, 0x1B],
     [0x0E, 0x11, 0x11],
-    [0x1F, 0x11, 0x1E],
+    [0x1F, 0x11, 0x0E],
     [0x1F, 0x15, 0x11],
     [0x1F, 0x05, 0x01],
-    [0x1E, 0x11, 0x19],
+    [0xE, 0x11, 0x1D],
     [0x1F, 0x04, 0x1F],
-    [0x1F, 0x00],
+    [0x1F, 0x00],  # I
     [0x11, 0x1F, 0x01],
     [0x1F, 0x04, 0x1B],
     [0x1F, 0x10, 0x10],
-    [0x1F, 0x01, 0x1F, 0x01, 0x1E],
+    [0x1F, 0x01, 0x1F, 0x01, 0x1E],  # M
     [0x1F, 0x01, 0x1E],
     [0x1E, 0x11, 0x0F],
     [0x1F, 0x05, 0x07],
@@ -124,7 +127,7 @@ FONT = [
     [0x01, 0x1F, 0x01],
     [0x0F, 0x10, 0x1F],
     [0x0F, 0x10, 0x0F],
-    [0x0F, 0x18, 0x0F, 0x18, 0x0F],
+    [0x0F, 0x18, 0x0F, 0x18, 0x0F],  # W
     [0x1B, 0x04, 0x1B],
     [0x17, 0x14, 0x1F],
     [0x19, 0x15, 0x13],
@@ -134,6 +137,21 @@ FONT = [
     None,
     None,
     None,
+    [0xC, 0x12, 0x1E],  # a
+    [0x1F, 0x12, 0xC],
+    [0xC, 0x12, 0x12],
+    [0xC, 0x12, 0x1F],
+    [0xC, 0x1A, 0x14],
+    None,
+    None,
+    [0x1F, 0x4, 0x18],  # h
+    [0x1A],
+    None,
+    None,
+    None,
+    [0x1E, 0x4, 0x1E],  # m
+    [0x1E, 0x2, 0x1C],  # n
+    [0xC, 0x12, 0xC],  # o
     None,
     None,
     None,
@@ -143,17 +161,7 @@ FONT = [
     None,
     None,
     None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
+    [0x3, 0x14, 0xF],
     None,
 ]
 
@@ -194,14 +202,12 @@ class UnicornDisplay:
         # Button event system
         self._long_press_threshold_ms = 500
         self._hold_interval_ms = 100  # How often to trigger hold events
-        self._button_press_times = {}  # button -> press time
-        self._button_combo_at_press = {}  # button -> combo that was active when pressed
-        self._active_combo = None  # Current combo being tracked
-        self._combo_start_time = None
-        self._last_hold_trigger_time = {}  # combo -> last hold trigger time
-        self._long_press_triggered = set()  # Track which combos have triggered long_press (to fire only once)
-        self._blocked_until_all_released = False  # Block events until all buttons released
-        self._pending_combo_release = None  # Combo waiting to trigger on release
+        self._button_press_times = {}
+        self._active_combo = None
+        self._gesture_combo = None
+        self._gesture_consumed = False
+        self._gesture_releasing = False
+        self._last_hold_trigger_time = None
 
         # Event callbacks: {normalized_combo: [callbacks]}
         self._press_callbacks = {}
@@ -214,7 +220,7 @@ class UnicornDisplay:
         for i in range(len(self._pixel_buffer)):
             self._pixel_buffer[i] = [PIXEL_OFF, 0, 0, 0]
 
-    def set_pixel(self, x, y, state, r=0, g=0, b=0):
+    def set_pixel(self, x, y, state, r=0, g=0, b=0):  # noqa: PLR0913
         """
         Set pixel state and color.
 
@@ -243,7 +249,6 @@ class UnicornDisplay:
         """Render a single pixel based on its state."""
         if not (0 <= x < self.width and 0 <= y < self.height):
             return
-        idx = y * self.width + x
         state, r, g, b = self.get_pixel(x, y)
 
         if state == PIXEL_OFF:
@@ -275,16 +280,26 @@ class UnicornDisplay:
                 if self._pixel_buffer[idx][0] == PIXEL_BLINKING:
                     self._render_pixel(x, y)
 
-    def set_message(self, text, letter_gap=1):
+    def set_message(self, text, letter_gap=1, colors=(255, 0, 0)):
+        """
+        Set message text to display.
+
+        Args:
+            text: Text to display
+            letter_gap: Gap between letters
+            colors: Color specification. Default is red (255, 0, 0).
+                    If a single tuple (r, g, b), uses that color for all characters.
+                    If a list of (r, g, b) tuples, one per character.
+        """
         filtered = []
-        for char in text.upper():
+        for char in text:
             glyph = self._glyph_for(char)
             if glyph:
                 filtered.append((char, glyph))
         if not filtered:
             filtered.append((" ", self._glyph_for(" ")))
-        self._message = text.upper()
-        self._render_text(filtered, letter_gap)
+        self._message = text
+        self._render_text(filtered, letter_gap, colors)
 
     def toggle_animation(self):
         self.animation_enabled = not self.animation_enabled
@@ -391,11 +406,7 @@ class UnicornDisplay:
             callback: The callback function to remove.
         """
         combo = self._normalize_button_combo(button_or_list)
-        if combo in self._press_callbacks:
-            try:
-                self._press_callbacks[combo].remove(callback)
-            except ValueError:
-                pass  # Callback not in list
+        self._remove_callback(self._press_callbacks, combo, callback)
 
     def on_long_press(self, button_or_list, callback):
         """
@@ -421,11 +432,7 @@ class UnicornDisplay:
             callback: The callback function to remove.
         """
         combo = self._normalize_button_combo(button_or_list)
-        if combo in self._long_press_callbacks:
-            try:
-                self._long_press_callbacks[combo].remove(callback)
-            except ValueError:
-                pass  # Callback not in list
+        self._remove_callback(self._long_press_callbacks, combo, callback)
 
     def on_hold(self, button_or_list, callback):
         """
@@ -449,11 +456,15 @@ class UnicornDisplay:
             callback: The callback function to remove.
         """
         combo = self._normalize_button_combo(button_or_list)
-        if combo in self._hold_callbacks:
-            try:
-                self._hold_callbacks[combo].remove(callback)
-            except ValueError:
-                pass  # Callback not in list
+        self._remove_callback(self._hold_callbacks, combo, callback)
+
+    @staticmethod
+    def _remove_callback(callbacks_dict, combo, callback):
+        callbacks = callbacks_dict.get(combo)
+        if callbacks and callback in callbacks:
+            callbacks.remove(callback)
+            if not callbacks:
+                del callbacks_dict[combo]
 
     def _get_held_combo(self):
         """Get normalized combo of currently held buttons."""
@@ -461,11 +472,54 @@ class UnicornDisplay:
         return held_names if held_names else None
 
     def _trigger_callbacks(self, callbacks_dict, combo):
-        """Trigger all callbacks for a given combo in reverse order (most recently added first)."""
-        if combo in callbacks_dict:
-            # Call handlers in reverse order (most recently added first)
-            for callback in reversed(callbacks_dict[combo]):
-                callback()
+        """Trigger the most recent callback for a given combo (most recently added first)."""
+        if callbacks_dict.get(combo):
+            callbacks_dict[combo][-1]()
+
+    def _reset_button_gesture(self):
+        self._button_press_times.clear()
+        self._active_combo = None
+        self._gesture_combo = None
+        self._gesture_consumed = False
+        self._gesture_releasing = False
+        self._last_hold_trigger_time = None
+
+    def _record_button_events(self, events, now):
+        pressed_buttons = []
+        released_buttons = []
+        for event, button in events:
+            if event == "press":
+                self._button_press_times[button] = now
+                pressed_buttons.append(button)
+            elif event == "release":
+                released_buttons.append(button)
+
+        if pressed_buttons:
+            pressed_names = {self.button_name(button) for button in pressed_buttons}
+            previous_names = set(self._gesture_combo or ())
+            self._gesture_combo = tuple(sorted(previous_names | pressed_names))
+        return bool(released_buttons)
+
+    def _update_held_gesture(self, current_combo, now):
+        if current_combo != self._active_combo:
+            self._active_combo = current_combo
+            self._last_hold_trigger_time = now
+
+        all_past_threshold = all(
+            button in self._button_press_times
+            and time.ticks_diff(now, self._button_press_times[button])
+            >= self._long_press_threshold_ms
+            for button in self._held
+        )
+        if not all_past_threshold:
+            return
+
+        if not self._gesture_consumed:
+            self._trigger_callbacks(self._long_press_callbacks, current_combo)
+            self._gesture_consumed = True
+        if time.ticks_diff(now, self._last_hold_trigger_time) >= self._hold_interval_ms:
+            self._trigger_callbacks(self._hold_callbacks, current_combo)
+            self._last_hold_trigger_time = now
 
     def update_button_events(self, now=None):
         """
@@ -477,132 +531,22 @@ class UnicornDisplay:
         if now is None:
             now = time.ticks_ms()
 
-        # Poll buttons to update held state
         events = self.poll_buttons()
-
-        # Track button press times and combos at press time
-        # Also collect release events to process later (after we've used the tracking data)
-        release_events = []
-        for event, button in events:
-            if event == "press":
-                self._button_press_times[button] = now
-                # Record what combo was active when this button was pressed
-                # Get combo AFTER this button is added to _held (which happens in poll_buttons)
-                combo_at_press = self._get_held_combo()
-                self._button_combo_at_press[button] = combo_at_press if combo_at_press else (self.button_name(button),)
-            elif event == "release":
-                # Save release event to process later (we need the tracking data first)
-                release_events.append(button)
-
-        # Get current held combo after processing events
+        buttons_released = self._record_button_events(events, now)
         current_combo = self._get_held_combo()
 
-        # Handle hold events: if all buttons in combo are past long press threshold, trigger hold
-        if current_combo:
-            # Check if this is a new combo
-            if current_combo != self._active_combo:
-                self._active_combo = current_combo
-                self._combo_start_time = now
-                self._last_hold_trigger_time[current_combo] = now
-                # Clear long_press tracking for new combo
-                self._long_press_triggered.discard(current_combo)
-            else:
-                # Combo is being held - check if all buttons are past long press threshold
-                all_past_threshold = True
-                earliest_press_time = now
+        # Once any button is released, wait for the whole gesture to end. This
+        # prevents a combo from degrading into an unrelated single-button event.
+        if buttons_released and current_combo:
+            self._gesture_releasing = True
 
-                for button in self._held:
-                    if button not in self._button_press_times:
-                        all_past_threshold = False
-                        break
-                    press_time = self._button_press_times[button]
-                    if time.ticks_diff(now, press_time) < self._long_press_threshold_ms:
-                        all_past_threshold = False
-                        break
-                    earliest_press_time = min(earliest_press_time, press_time)
+        if current_combo and not self._gesture_releasing:
+            self._update_held_gesture(current_combo, now)
 
-                # If all buttons past threshold
-                if all_past_threshold:
-                    # Trigger long_press once (if not already triggered for this combo)
-                    if current_combo not in self._long_press_triggered:
-                        self._trigger_callbacks(self._long_press_callbacks, current_combo)
-                        self._long_press_triggered.add(current_combo)
-
-                    # Trigger hold events periodically
-                    last_hold = self._last_hold_trigger_time.get(current_combo, earliest_press_time)
-                    if time.ticks_diff(now, last_hold) >= self._hold_interval_ms:
-                        self._trigger_callbacks(self._hold_callbacks, current_combo)
-                        self._last_hold_trigger_time[current_combo] = now
-
-        # Handle button releases: trigger press events (long_press is handled in hold section)
-        for button in release_events:
-            # If we're blocking events, don't process releases until all buttons are released
-            if self._blocked_until_all_released:
-                if not self._held:  # All buttons released
-                    self._blocked_until_all_released = False
-                    # Trigger pending combo release if any
-                    if self._pending_combo_release:
-                        combo, press_time = self._pending_combo_release
-                        # Only trigger press if long_press wasn't already triggered
-                        if combo not in self._long_press_triggered:
-                            self._trigger_callbacks(self._press_callbacks, combo)
-                        self._pending_combo_release = None
-                continue
-
-            # Get the combo that was active when this button was pressed (before cleanup)
-            combo_at_press = self._button_combo_at_press.get(button)
-            if not combo_at_press:
-                # Clean up and continue
-                if button in self._button_press_times:
-                    del self._button_press_times[button]
-                continue
-
-            # Get press time before cleanup
-            press_time = self._button_press_times.get(button, now)
-
-            # Check if this was part of a combo
-            if len(combo_at_press) > 1:
-                # This was part of a combo
-                if self._held:
-                    # Other buttons still held - store for later, block further releases
-                    # Find earliest press time for any button in the combo
-                    earliest_press = now
-                    for btn_name in combo_at_press:
-                        # Find button object for this name
-                        btn_obj = None
-                        for k, v in self.button_names.items():
-                            if v == btn_name and k in self._button_press_times:
-                                btn_obj = k
-                                break
-                        if btn_obj:
-                            earliest_press = min(earliest_press, self._button_press_times[btn_obj])
-
-                    self._pending_combo_release = (combo_at_press, earliest_press)
-                    self._blocked_until_all_released = True
-                else:
-                    # Last button in combo released - trigger press event only if long_press wasn't already triggered
-                    if combo_at_press not in self._long_press_triggered:
-                        self._trigger_callbacks(self._press_callbacks, combo_at_press)
-            else:
-                # Single button release - only trigger press if no other buttons were held
-                # and long_press wasn't already triggered
-                if not self._held and combo_at_press not in self._long_press_triggered:
-                    self._trigger_callbacks(self._press_callbacks, combo_at_press)
-
-            # Clean up tracking after we've used it
-            if button in self._button_press_times:
-                del self._button_press_times[button]
-            if button in self._button_combo_at_press:
-                del self._button_combo_at_press[button]
-
-        # Clean up tracking for combos that are no longer active
-        if not current_combo and self._active_combo:
-            # Combo ended - clean up
-            if self._active_combo in self._last_hold_trigger_time:
-                del self._last_hold_trigger_time[self._active_combo]
-            self._long_press_triggered.discard(self._active_combo)
-            self._active_combo = None
-            self._combo_start_time = None
+        if buttons_released and not current_combo:
+            if not self._gesture_consumed and self._gesture_combo:
+                self._trigger_callbacks(self._press_callbacks, self._gesture_combo)
+            self._reset_button_gesture()
 
     def _glyph_for(self, char):
         index = ord(char)
@@ -610,13 +554,38 @@ class UnicornDisplay:
             return FONT[index]
         return None
 
-    def _render_text(self, glyphs, letter_gap):
-        self.device.clear()
+    def _render_text(self, glyphs, letter_gap, colors):
+        """
+        Render text glyphs with specified colors.
+
+        Args:
+            glyphs: List of (char, glyph) tuples
+            letter_gap: Gap between letters
+            colors: If a tuple (r, g, b), uses that color for all characters.
+                    If a list of (r, g, b) tuples, one per character.
+        """
+        self.clear()
         word_width = letter_gap * (len(glyphs) - 1)
         for _, glyph in glyphs:
             word_width += len(glyph)
         col = 0 if word_width > self.width else (self.width - word_width) // 2
         for idx, (_, glyph) in enumerate(glyphs):
+            # Determine color for this character
+            if isinstance(colors, tuple) and len(colors) == RGB_CHANNELS:
+                # Single color for all characters
+                r, g, b = [int(c * self.brightness / 255.0) for c in colors]
+            elif isinstance(colors, list) and idx < len(colors):
+                # Per-character colors
+                color = colors[idx]
+                if isinstance(color, tuple) and len(color) == RGB_CHANNELS:
+                    r, g, b = [int(c * self.brightness / 255.0) for c in color]
+                else:
+                    # Invalid color in list, use red as fallback
+                    r, g, b = [int(c * self.brightness / 255.0) for c in (255, 0, 0)]
+            else:
+                # Invalid colors format, use red as fallback
+                r, g, b = [int(c * self.brightness / 255.0) for c in (255, 0, 0)]
+
             for char_x, data in enumerate(glyph):
                 x = col + char_x
                 if x >= self.width:
@@ -624,8 +593,5 @@ class UnicornDisplay:
                 for char_y in range(5):
                     if data & (1 << char_y):
                         y = 1 + char_y
-                        r, g, b = [
-                            int(c * self.brightness) for c in hsv_to_rgb(0.03 * (idx % 2), 1.0, 1.0)
-                        ]
                         self.set_pixel(x, y, PIXEL_SOLID, r, g, b)
             col += len(glyph) + letter_gap

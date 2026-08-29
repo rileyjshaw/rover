@@ -1,6 +1,16 @@
 [tool.ruff]
 # Line length for formatting
 line-length = 100
+# Exclude bundled third-party source trees and generated output
+exclude = [
+    ".git",
+    "__pycache__",
+    "build",
+    "dist",
+    "*.egg-info",
+    "micropython",
+    "pimoroni-pico",
+]
 
 # Enable formatting
 [tool.ruff.format]
@@ -19,14 +29,3 @@ line-ending = "auto"
 select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T10", "EM", "ISC", "ICN", "G", "INP", "PIE", "T20", "PYI", "PT", "Q", "RSE", "RET", "SIM", "ARG", "PTH", "ERA", "PD", "PGH", "PL", "TRY", "NPY", "RUF"]
 # Ignore specific rules if needed
 ignore = []
-
-# Exclude patterns (don't format/lint these)
-exclude = [
-    ".git",
-    "__pycache__",
-    "build",
-    "dist",
-    "*.egg-info",
-    "micropython",
-    "pimoroni-pico"
-]
