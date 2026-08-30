@@ -62,7 +62,7 @@ from lib.colors import COLOR_BLUE, COLOR_GREEN
 from lib.instrument import Instrument
 from lib.instruments.blue_instrument import PLAY_MASKS, BlueInstrument
 from lib.instruments.red_instrument import RedInstrument
-from lib.midi_tools import MidiController
+from lib.midi_tools import NOTE_END_HOLD, NOTE_END_OFF, MidiController
 from lib.rover import Rover
 from lib.sequencer import SequencerClock
 from lib.unicorn_display import UnicornDisplay
@@ -71,6 +71,8 @@ from lib.unicorn_display import UnicornDisplay
 class FakeMidiController:
     def __init__(self):
         self.notes = []
+        self.note_end_mode = NOTE_END_OFF
+        self.release_count = 0
 
     def update(self, _now=None):
         return None
@@ -80,6 +82,12 @@ class FakeMidiController:
 
     def play_note(self, note, velocity=None, duration_ms=None):
         self.notes.append((self.channel, note, velocity, duration_ms))
+
+    def set_note_end_mode(self, mode):
+        self.note_end_mode = mode
+
+    def release_all_notes(self):
+        self.release_count += 1
 
 
 class TestInstrument(Instrument):
@@ -308,6 +316,29 @@ class RoverTestCase(DisplayHarness, unittest.TestCase):
         self.set_buttons((), 10)
         self.assertEqual(self.first.cursor_x, 1)
 
+    def test_note_end_settings_page_switches_between_off_and_hold(self):
+        self.rover.open_global_settings()
+        self.rover.cycle_settings_page()
+        self.rover.cycle_settings_page()
+
+        self.assertEqual(self.display._message, NOTE_END_OFF)
+
+        self.rover.settings_x_action()
+        self.assertEqual(self.rover.note_end_mode, NOTE_END_HOLD)
+        self.assertEqual(self.midi.note_end_mode, NOTE_END_HOLD)
+        self.assertEqual(self.display._message, NOTE_END_HOLD)
+
+        self.rover.settings_y_action()
+        self.assertEqual(self.rover.note_end_mode, NOTE_END_OFF)
+        self.assertEqual(self.midi.note_end_mode, NOTE_END_OFF)
+
+    def test_stopping_releases_sounding_notes(self):
+        self.rover.play(0)
+
+        self.rover.stop()
+
+        self.assertEqual(self.midi.release_count, 1)
+
 
 class SequencerClockTestCase(unittest.TestCase):
     def test_step_boundaries_are_derived_from_absolute_elapsed_time(self):
@@ -474,6 +505,39 @@ class MidiControllerTestCase(unittest.TestCase):
 
         self.assertEqual(fake_midi_module.sent[0], bytes([0x92, 60, 100]))
         self.assertEqual(fake_midi_module.sent[1], bytes([0x82, 60, 0]))
+
+    def test_hold_releases_the_previous_chord_before_starting_the_next(self):
+        controller = MidiController(channel=2)
+        controller.ensure_initialized()
+        controller.set_note_end_mode(NOTE_END_HOLD)
+
+        controller.play_notes((60, 64), duration_ms=100)
+        controller.update(1000)
+        controller.play_notes((62, 65), duration_ms=100)
+
+        self.assertEqual(
+            fake_midi_module.sent,
+            [
+                bytes([0x92, 60, 100]),
+                bytes([0x92, 64, 100]),
+                bytes([0x82, 60, 0]),
+                bytes([0x82, 64, 0]),
+                bytes([0x92, 62, 100]),
+                bytes([0x92, 65, 100]),
+            ],
+        )
+        self.assertEqual(controller.pending_note_off, [])
+
+    def test_release_all_notes_ends_a_held_chord(self):
+        controller = MidiController(channel=3)
+        controller.ensure_initialized()
+        controller.set_note_end_mode(NOTE_END_HOLD)
+        controller.play_notes((60, 64))
+
+        controller.release_all_notes()
+
+        self.assertEqual(fake_midi_module.sent[-2], bytes([0x83, 60, 0]))
+        self.assertEqual(fake_midi_module.sent[-1], bytes([0x83, 64, 0]))
 
 
 if __name__ == "__main__":

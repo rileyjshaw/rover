@@ -93,10 +93,13 @@ class RedInstrument(Instrument):
         self.last_step_count = None
         self.row_positions = [0] * GRID_HEIGHT
 
-    def _play_row_note(self, row, position):
-        if row < len(self.drum_notes) and self.pattern[row][position] == STEP_ON and self.midi:
-            self.midi.set_channel(self.channel)
-            self.midi.play_note(self.drum_notes[row], velocity=100, duration_ms=100)
+    def _play_current_notes(self):
+        notes = [
+            self.drum_notes[row]
+            for row, position in enumerate(self.row_positions)
+            if row < len(self.drum_notes) and self.pattern[row][position] == STEP_ON
+        ]
+        self._play_notes(notes)
 
     def _advance_rows(self, step_count):
         for row in range(GRID_HEIGHT):
@@ -106,7 +109,7 @@ class RedInstrument(Instrument):
                 if self.pattern[row][position] == STEP_END:
                     position = 0
             self.row_positions[row] = position
-            self._play_row_note(row, position)
+        self._play_current_notes()
 
     def update(self, now):
         """Advance independent row playheads on clock step transitions."""
@@ -117,8 +120,7 @@ class RedInstrument(Instrument):
 
         current_step_count = self.clock.get_step_count(now)
         if self.last_step_count is None:
-            for row in range(GRID_HEIGHT):
-                self._play_row_note(row, self.row_positions[row])
+            self._play_current_notes()
             self.last_step_count = current_step_count
             return
 

@@ -2,6 +2,7 @@ import time
 
 from lib.colors import COLOR_BLUE, COLOR_GREEN, COLOR_ORANGE, COLOR_RED
 from lib.instrument import Instrument
+from lib.midi_tools import NOTE_END_HOLD, NOTE_END_MODES, NOTE_END_OFF
 from lib.scales import (
     DEFAULT_KEY_INDEX,
     DEFAULT_SCALE_TYPE_INDEX,
@@ -44,8 +45,14 @@ class Rover:
         self.scale_key_index = DEFAULT_KEY_INDEX
         self.scale_type_index = DEFAULT_SCALE_TYPE_INDEX
 
+        # Global settings: note endings
+        midi_note_end_mode = getattr(self.midi, "note_end_mode", NOTE_END_OFF)
+        self.note_end_mode = (
+            midi_note_end_mode if midi_note_end_mode in NOTE_END_MODES else NOTE_END_OFF
+        )
+
         # Global settings pages
-        self.settings_pages = ["tempo", "scale"]
+        self.settings_pages = ["tempo", "scale", "note_end"]
         self.current_settings_page_index = 0
 
         self._registered_menu_type = None
@@ -123,6 +130,7 @@ class Rover:
         self.clock.stop()
         for instrument in self.instruments:
             instrument._on_stop()
+        self._release_all_notes()
 
     def pause(self, now=None):
         """Pause playback (maintains position)."""
@@ -131,6 +139,7 @@ class Rover:
             self.clock.pause(now)
             for instrument in self.instruments:
                 instrument.is_playing = False
+            self._release_all_notes()
 
     def resume(self, now=None):
         """Resume playback."""
@@ -243,6 +252,8 @@ class Rover:
             # Cycle through notes
             self.scale_key_index = (self.scale_key_index + 1) % len(NOTES)
             self._render_current_settings_page()
+        elif page == "note_end":
+            self._change_note_end_mode(1)
 
     def settings_y_action(self):
         """Handle Y button action for current settings page."""
@@ -259,6 +270,19 @@ class Rover:
             # Cycle through scale types
             self.scale_type_index = (self.scale_type_index + 1) % len(SCALE_TYPES)
             self._render_current_settings_page()
+        elif page == "note_end":
+            self._change_note_end_mode(-1)
+
+    def _change_note_end_mode(self, offset):
+        mode_index = NOTE_END_MODES.index(self.note_end_mode)
+        self.note_end_mode = NOTE_END_MODES[(mode_index + offset) % len(NOTE_END_MODES)]
+        if hasattr(self.midi, "set_note_end_mode"):
+            self.midi.set_note_end_mode(self.note_end_mode)
+        self._render_current_settings_page()
+
+    def _release_all_notes(self):
+        if hasattr(self.midi, "release_all_notes"):
+            self.midi.release_all_notes()
 
     def _render_current_settings_page(self):
         """Render the current settings page with appropriate colors."""
@@ -286,6 +310,9 @@ class Rover:
                 # Create color list: red for key characters, orange for scale type characters
                 colors = [COLOR_RED if i < len(key) else COLOR_ORANGE for i in range(len(text))]
                 self.display.set_message(text, colors=colors)
+        elif page == "note_end":
+            color = COLOR_GREEN if self.note_end_mode == NOTE_END_HOLD else COLOR_RED
+            self.display.set_message(self.note_end_mode, colors=color)
 
     def _register_menu_listeners(self):
         """Override instrument button handlers while a menu is visible."""

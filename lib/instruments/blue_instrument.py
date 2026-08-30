@@ -86,7 +86,7 @@ class BlueInstrument(Instrument):
         if not self.midi:
             return
 
-        channel_selected = False
+        notes = []
         for column, point_y in enumerate(self.points):
             if point_y is None:
                 continue
@@ -96,10 +96,9 @@ class BlueInstrument(Instrument):
             if (self._randbits(RANDOM_BITS) & PLAY_MASKS[point_y]) != 0:
                 continue
 
-            if not channel_selected:
-                self.midi.set_channel(self.channel)
-                channel_selected = True
-            self.midi.play_note(self.notes[column], velocity=100, duration_ms=100)
+            notes.append(self.notes[column])
+
+        self._play_notes(notes)
 
     def update(self, now):
         """Run a fresh independent probability trial on every elapsed clock step."""

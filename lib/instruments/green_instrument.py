@@ -131,6 +131,7 @@ class GreenInstrument(Instrument):
         if elapsed_steps <= 0:
             return
 
+        notes = []
         for row in range(self.rows):
             count_bits = self.row_data[row][0]
             if count_bits == 0:
@@ -138,8 +139,9 @@ class GreenInstrument(Instrument):
 
             self.row_total_steps[row] += elapsed_steps
             if self.row_total_steps[row] % count_bits == 0 and self.midi:
-                self.midi.set_channel(self.channel)
-                self.midi.play_note(self.row_data[row][1], velocity=100, duration_ms=100)
+                notes.append(self.row_data[row][1])
+
+        self._play_notes(notes)
 
         self.last_step_count = current_step_count
 

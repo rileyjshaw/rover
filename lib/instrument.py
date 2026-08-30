@@ -115,6 +115,20 @@ class Instrument:
         """Get pulsing cursor brightness."""
         return 0.02 + 0.24 * (1.0 + math.sin(self.cursor_pulse_phase))
 
+    def _play_notes(self, notes, velocity=100, duration_ms=100):
+        """Send one sequencer event, keeping simultaneous notes grouped as a chord."""
+        if not self.midi or not notes:
+            return
+
+        self.midi.set_channel(self.channel)
+        if hasattr(self.midi, "play_notes"):
+            self.midi.play_notes(notes, velocity=velocity, duration_ms=duration_ms)
+            return
+
+        # Compatibility for simple MIDI adapters and test doubles.
+        for note in notes:
+            self.midi.play_note(note, velocity=velocity, duration_ms=duration_ms)
+
     def render_cursor(self, _now):
         """
         Render the cursor, adopting the color of the pixel beneath it and brightening it.

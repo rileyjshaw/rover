@@ -149,6 +149,7 @@ class PurpleInstrument(Instrument):
         if current_step_count == self.last_step_count:
             return
 
+        notes = []
         for seq_idx in range(len(self.sequence_starts)):
             start = self.sequence_starts[seq_idx]
             end = self.sequence_ends[seq_idx]
@@ -161,8 +162,9 @@ class PurpleInstrument(Instrument):
                 and seq_idx < len(self.sequence_notes)
                 and self.midi
             ):
-                self.midi.set_channel(self.channel)
-                self.midi.play_note(self.sequence_notes[seq_idx], velocity=100, duration_ms=100)
+                notes.append(self.sequence_notes[seq_idx])
+
+        self._play_notes(notes)
 
         self.last_step_count = current_step_count
 
